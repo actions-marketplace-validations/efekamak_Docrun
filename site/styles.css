@@ -312,10 +312,69 @@ button {
 .ledger-toolbar {
   margin-top: 16px;
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ledger-toolbar[hidden] {
+  display: none;
+}
+
+.toolbar-row {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px 14px;
+}
+
+.toolbar-filters {
+  justify-content: flex-start;
+  gap: 10px 22px;
+}
+
+.toolbar-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.search-field {
+  flex: 1 1 280px;
+  max-width: 420px;
+}
+
+.search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  transition: border-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
+}
+
+.search-input::placeholder {
+  color: var(--muted);
+}
+
+.search-input:hover {
+  border-color: var(--line-strong);
+}
+
+.search-input:focus-visible {
+  outline: none;
+  border-color: var(--signal);
+  box-shadow: 0 0 0 3px rgba(21, 88, 200, 0.16);
+}
+
+.filter-result {
+  color: var(--muted);
+  font-size: 0.76rem;
+  white-space: nowrap;
 }
 
 .filter-group {
@@ -323,6 +382,33 @@ button {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.filter-group-label {
+  margin-right: 2px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tool-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .filter-btn,
@@ -1055,8 +1141,13 @@ button {
     gap: 8px 10px;
   }
 
-  .ledger-toolbar {
-    align-items: stretch;
+  .search-field {
+    max-width: none;
+  }
+
+  .toolbar-end {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 

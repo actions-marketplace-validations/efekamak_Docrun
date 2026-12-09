@@ -29,12 +29,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: efekamak/Docrun@v0.4.4
+      - uses: efekamak/Docrun@v0.5.0
         with:
           contract: docrun.json
 ```
 
-Pin to an exact release tag (`@v0.4.4`) or a full commit SHA for stricter supply-chain control. Do not pin to `@main`.
+Pin to an exact release tag (`@v0.5.0`) or a full commit SHA for stricter supply-chain control. Do not pin to `@main`.
 
 ### Action inputs
 
@@ -72,7 +72,7 @@ Unit tests often pass in a maintainer's repository while the published quickstar
 
 ## 2. Live quickstart catalog
 
-`catalog/targets.json` declares 20 real JS/TS and Python SDK install paths tested daily on ephemeral Ubuntu and Windows GitHub-hosted runners (Node.js 24, Python 3.12) with no repository secrets:
+`catalog/targets.json` declares 25 real JS/TS and Python SDK install paths (18 JS/TS, 7 Python), tested daily on ephemeral Ubuntu and Windows GitHub-hosted runners (Node.js 24, Python 3.12) with no repository secrets. That is 50 platform checks per scheduled run:
 
 - **Cursor Agent SDK** (`@grok/agent-sdk`): install + scaffold a local agent + validate
 - **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`): install + import + `createSdkMcpServer` tool registration
@@ -90,12 +90,17 @@ Unit tests often pass in a maintainer's repository while the published quickstar
 - **Supabase JS** (`@supabase/supabase-js`): install + import + local client with background auth disabled
 - **Stripe Node SDK** (`stripe`): install + import + local client construction
 - **Resend Node SDK** (`resend`): install + import + local client construction
+- **Vercel MCP Handler** (`mcp-handler`): install + `createMcpHandler` tool registration + local `initialize` request
+- **Composio TypeScript SDK** (`@composio/core`): install + import + local client with tracking disabled
 - **Claude Agent SDK (Python)** (`claude-agent-sdk`): pip install + import + `ClaudeAgentOptions` construction
 - **OpenAI Agents SDK (Python)** (`openai-agents`): pip install + import + `Agent` construction
 - **OpenAI Python SDK** (`openai`): pip install + import + local client construction
 - **Anthropic Python SDK** (`anthropic`): pip install + import + local client construction
+- **FastMCP (Python)** (`fastmcp`): pip install + `FastMCP` tool registration + in-memory client call
+- **Agno (Python)** (`agno`): pip install + import + `Agent` and tool construction
+- **DSPy (Python)** (`dspy`): pip install + `Signature` and `Predict` run against a local `DummyLM`
 
-Each row on the status page reports only what its declared contract ran on the recorded Ubuntu and Windows runners, not full SDK health, paid API calls, or uptime/SLA.
+Each row on the status page reports only what its declared contract ran on the recorded Ubuntu and Windows runners, not full SDK health, paid API calls, or uptime/SLA. Contract smoke scripts use no API keys and make no model calls. The page can be filtered by SDK name or package, runtime (JS/TS or Python), and status, with no frontend dependencies.
 
 Published static data on GitHub Pages:
 
@@ -111,6 +116,7 @@ Requirements: Node.js 22.13+ (Node.js 24 used in CI and live checks) and npm.
 npm ci
 npm run check
 node --check site/app.js
+node --check site/filters.js
 npm test
 npm run validate
 npm run catalog:validate
@@ -119,7 +125,7 @@ npm run catalog:validate
 Run the live catalog for the current OS, aggregate results, and build the static status site locally:
 
 ```bash
-# Runs the 20 contracts on the current host OS (writes generated/platform-<os>.json)
+# Runs the 25 contracts on the current host OS (writes generated/platform-<os>.json)
 npm run catalog:run
 
 # Combine platform partial artifacts into generated/status.json, history.json, and badges/

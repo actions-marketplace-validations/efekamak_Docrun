@@ -1,3 +1,5 @@
+import { countByRuntime, matchesFilters } from "./filters.js?v=1";
+
 const REPO_BASE = "https://github.com/efekamak/Docrun";
 const PLATFORMS = ["ubuntu", "windows"];
 const PLATFORM_LABELS = {
@@ -694,53 +696,78 @@ function renderTargetRow(target, historyEntries) {
   return details;
 }
 
-function setupToolbar(toolbarEl, filterGroupEl, toggleAllBtn, listEl, targets) {
-  const counts = {
-    all: targets.length,
-    failed: 0,
-    infra_error: 0,
-    incomplete: 0,
-    passed: 0,
-  };
+function renderFilterButtons(groupEl, label, defs, activeKey, onSelect) {
+  groupEl.replaceChildren();
+  groupEl.appendChild(el("span", "filter-group-label", label));
+  for (const item of defs) {
+    const btn = el("button", item.extraClass ? `filter-btn ${item.extraClass}` : "filter-btn");
+    btn.type = "button";
+    btn.dataset.filter = item.key;
+    btn.setAttribute("aria-pressed", item.key === activeKey ? "true" : "false");
+    btn.appendChild(el("span", "", item.label));
+    btn.appendChild(el("span", "filter-count", String(item.count)));
+    btn.addEventListener("click", () => onSelect(item.key));
+    groupEl.appendChild(btn);
+  }
+}
+
+function syncPressed(groupEl, activeKey) {
+  for (const btn of groupEl.querySelectorAll("button.filter-btn")) {
+    btn.setAttribute("aria-pressed", btn.dataset.filter === activeKey ? "true" : "false");
+  }
+}
+
+function setupToolbar(elements, rows, targets) {
+  const { toolbarEl, searchInput, runtimeGroupEl, statusGroupEl, resultEl, toggleAllBtn, listEl } =
+    elements;
+
+  const statusCounts = { all: targets.length, passed: 0, failed: 0, infra_error: 0, incomplete: 0 };
   for (const t of targets) {
     const st = sanitizeStatus(t.aggregateStatus, VALID_AGGREGATE_STATUSES, "incomplete");
-    counts[st] = (counts[st] || 0) + 1;
+    statusCounts[st] += 1;
   }
+  const runtimeCounts = countByRuntime(targets);
 
-  const filterDefs = [
-    { key: "all", label: "All", count: counts.all },
-    { key: "failed", label: "Failed", count: counts.failed, extraClass: "is-fail-pill" },
-    { key: "infra_error", label: "Infra error", count: counts.infra_error },
-    { key: "incomplete", label: "Incomplete", count: counts.incomplete },
-    { key: "passed", label: "Passed", count: counts.passed },
-  ].filter((item) => item.key === "all" || item.count > 0);
+  const statusDefs = [
+    { key: "all", label: "All", count: statusCounts.all },
+    { key: "passed", label: "Passing", count: statusCounts.passed },
+    { key: "failed", label: "Failing", count: statusCounts.failed, extraClass: "is-fail-pill" },
+    { key: "infra_error", label: "Infra error", count: statusCounts.infra_error },
+    { key: "incomplete", label: "Incomplete", count: statusCounts.incomplete },
+  ].filter((item) => item.count > 0 || ["all", "passed", "failed"].includes(item.key));
 
-  let activeFilter = "all";
+  const runtimeDefs = [
+    { key: "all", label: "All", count: runtimeCounts.all },
+    { key: "js", label: "JS/TS", count: runtimeCounts.js },
+    { key: "python", label: "Python", count: runtimeCounts.python },
+  ];
 
-  const visibleRows = () =>
-    Array.from(listEl.querySelectorAll("details.target-row")).filter((row) => !row.hidden);
+  const state = { query: "", runtime: "all", status: "all" };
+
+  const visibleRows = () => rows.map((r) => r.row).filter((row) => !row.hidden);
 
   const syncToggleLabel = () => {
-    const rows = visibleRows();
-    const allOpen = rows.length > 0 && rows.every((row) => row.open);
+    const shown = visibleRows();
+    const allOpen = shown.length > 0 && shown.every((row) => row.open);
     toggleAllBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+    toggleAllBtn.disabled = shown.length === 0;
   };
 
-  const applyFilter = (filterKey) => {
-    activeFilter = filterKey;
-    for (const btn of filterGroupEl.querySelectorAll("button.filter-btn")) {
-      btn.setAttribute("aria-pressed", btn.dataset.filter === activeFilter ? "true" : "false");
-    }
+  const apply = () => {
+    syncPressed(runtimeGroupEl, state.runtime);
+    syncPressed(statusGroupEl, state.status);
     let shown = 0;
-    for (const row of listEl.querySelectorAll("details.target-row")) {
-      const matches = activeFilter === "all" || row.dataset.status === activeFilter;
+    for (const { row, target } of rows) {
+      const matches = matchesFilters(target, state);
       row.hidden = !matches;
       if (matches) shown += 1;
     }
+    resultEl.textContent =
+      shown === rows.length ? `${rows.length} SDKs` : `${shown} of ${rows.length} SDKs`;
     const existingEmpty = listEl.querySelector(".empty-filter");
     if (shown === 0) {
       if (!existingEmpty) {
-        listEl.appendChild(el("div", "empty-filter", "No contracts match the selected filter."));
+        listEl.appendChild(el("div", "empty-filter", "No contracts match the current filters."));
       }
     } else if (existingEmpty) {
       existingEmpty.remove();
@@ -748,29 +775,40 @@ function setupToolbar(toolbarEl, filterGroupEl, toggleAllBtn, listEl, targets) {
     syncToggleLabel();
   };
 
-  filterGroupEl.replaceChildren();
-  for (const item of filterDefs) {
-    const btn = el("button", item.extraClass ? `filter-btn ${item.extraClass}` : "filter-btn");
-    btn.type = "button";
-    btn.dataset.filter = item.key;
-    btn.setAttribute("aria-pressed", item.key === activeFilter ? "true" : "false");
-    btn.appendChild(el("span", "", item.label));
-    btn.appendChild(el("span", "filter-count", String(item.count)));
-    btn.addEventListener("click", () => applyFilter(item.key));
-    filterGroupEl.appendChild(btn);
-  }
+  renderFilterButtons(runtimeGroupEl, "Runtime", runtimeDefs, state.runtime, (key) => {
+    state.runtime = key;
+    apply();
+  });
+  renderFilterButtons(statusGroupEl, "Status", statusDefs, state.status, (key) => {
+    state.status = key;
+    apply();
+  });
+
+  searchInput.value = "";
+  searchInput.addEventListener("input", () => {
+    state.query = searchInput.value;
+    apply();
+  });
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && searchInput.value !== "") {
+      event.preventDefault();
+      searchInput.value = "";
+      state.query = "";
+      apply();
+    }
+  });
 
   toggleAllBtn.addEventListener("click", () => {
-    const rows = visibleRows();
-    const shouldOpen = !rows.every((row) => row.open);
-    for (const row of rows) {
+    const shown = visibleRows();
+    const shouldOpen = !shown.every((row) => row.open);
+    for (const row of shown) {
       row.open = shouldOpen;
     }
     syncToggleLabel();
   });
 
   listEl.addEventListener("toggle", syncToggleLabel, true);
-  syncToggleLabel();
+  apply();
   toolbarEl.hidden = false;
 }
 
@@ -791,7 +829,10 @@ async function fetchOptionalHistory() {
 async function boot() {
   const banner = document.getElementById("state-banner");
   const toolbar = document.getElementById("ledger-toolbar");
-  const filterGroup = document.getElementById("filter-group");
+  const searchInput = document.getElementById("target-search");
+  const runtimeGroup = document.getElementById("runtime-group");
+  const statusGroup = document.getElementById("status-group");
+  const filterResult = document.getElementById("filter-result");
   const toggleAllBtn = document.getElementById("toggle-all-btn");
   const list = document.getElementById("targets-list");
   const envStrip = document.getElementById("platform-env-strip");
@@ -850,11 +891,26 @@ async function boot() {
     }
 
     const historyByTarget = indexHistoryByTarget(historyDays);
+    const rows = [];
     for (const target of data.targets) {
-      list.appendChild(renderTargetRow(target, historyByTarget.get(target.id)));
+      const row = renderTargetRow(target, historyByTarget.get(target.id));
+      rows.push({ row, target });
+      list.appendChild(row);
     }
 
-    setupToolbar(toolbar, filterGroup, toggleAllBtn, list, data.targets);
+    setupToolbar(
+      {
+        toolbarEl: toolbar,
+        searchInput,
+        runtimeGroupEl: runtimeGroup,
+        statusGroupEl: statusGroup,
+        resultEl: filterResult,
+        toggleAllBtn,
+        listEl: list,
+      },
+      rows,
+      data.targets,
+    );
 
     if (data.legacyV1) {
       banner.textContent =

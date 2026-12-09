@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "name": "mcp-handler",
+  "files": {
+    "package.json": "{\n  \"name\": \"mcp-handler-consumer\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n",
+    "example.mjs": "import { createMcpHandler } from \"mcp-handler\";\n\nconst handler = createMcpHandler(\n  (server) => {\n    server.registerTool(\n      \"ping\",\n      { description: \"Return pong\" },\n      async () => ({ content: [{ type: \"text\", text: \"pong\" }] })\n    );\n  },\n  { serverInfo: { name: \"docrun-check\", version: \"0.1.0\" } }\n);\n\nconst response = await handler(\n  new Request(\"http://localhost/mcp\", {\n    method: \"POST\",\n    headers: {\n      \"content-type\": \"application/json\",\n      accept: \"application/json, text/event-stream\",\n    },\n    body: JSON.stringify({\n      jsonrpc: \"2.0\",\n      id: 1,\n      method: \"initialize\",\n      params: {\n        protocolVersion: \"2025-06-18\",\n        capabilities: {},\n        clientInfo: { name: \"docrun\", version: \"0.1.0\" },\n      },\n    }),\n  })\n);\nconst body = await response.text();\nif (response.status !== 200 || !body.includes(\"\\\"docrun-check\\\"\")) {\n  throw new Error(`Unexpected initialize response: ${response.status}`);\n}\nconsole.log(\"mcp-handler-ready\");\n"
+  },
+  "steps": [
+    {
+      "id": "install",
+      "command": "npm",
+      "args": ["install", "mcp-handler@latest"],
+      "timeoutMs": 120000,
+      "expect": {
+        "exitCode": 0
+      }
+    },
+    {
+      "id": "resolved-version",
+      "command": "npm",
+      "args": ["list", "mcp-handler", "--depth=0", "--json"],
+      "timeoutMs": 30000,
+      "expect": {
+        "exitCode": 0
+      }
+    },
+    {
+      "id": "verify-handler",
+      "command": "node",
+      "args": ["example.mjs"],
+      "timeoutMs": 30000,
+      "expect": {
+        "exitCode": 0,
+        "stdoutIncludes": ["mcp-handler-ready"]
+      }
+    }
+  ]
+}

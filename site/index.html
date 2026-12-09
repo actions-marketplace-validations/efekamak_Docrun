@@ -19,7 +19,7 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=4" />
+    <link rel="stylesheet" href="./styles.css?v=5" />
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to verification ledger</a>
@@ -94,9 +94,30 @@
           Loading latest verification run...
         </div>
 
-        <div id="ledger-toolbar" class="ledger-toolbar" role="toolbar" aria-label="Filter verification ledger" hidden>
-          <div id="filter-group" class="filter-group" role="group" aria-label="Filter by status"></div>
-          <button id="toggle-all-btn" type="button" class="tool-btn">Expand all</button>
+        <div id="ledger-toolbar" class="ledger-toolbar" hidden>
+          <div class="toolbar-row">
+            <div class="search-field" role="search">
+              <label class="visually-hidden" for="target-search">Search SDKs by name or package</label>
+              <input
+                id="target-search"
+                class="search-input"
+                type="search"
+                placeholder="Search SDK or package"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="100"
+                aria-controls="targets-list"
+              />
+            </div>
+            <div class="toolbar-end">
+              <span id="filter-result" class="filter-result mono tabular" role="status" aria-live="polite"></span>
+              <button id="toggle-all-btn" type="button" class="tool-btn">Expand all</button>
+            </div>
+          </div>
+          <div class="toolbar-row toolbar-filters">
+            <div id="runtime-group" class="filter-group" role="group" aria-label="Filter by runtime"></div>
+            <div id="status-group" class="filter-group" role="group" aria-label="Filter by status"></div>
+          </div>
         </div>
 
         <section
@@ -127,6 +148,6 @@
       </footer>
     </div>
 
-    <script type="module" src="./app.js?v=3"></script>
+    <script type="module" src="./app.js?v=4"></script>
   </body>
 </html>

@@ -146,6 +146,24 @@
       "scope": "install + import + local client construction"
     },
     {
+      "id": "mcp-handler",
+      "name": "Vercel MCP Handler",
+      "package": "mcp-handler",
+      "docsUrl": "https://vercel.com/docs/mcp/deploy-mcp-servers-to-vercel",
+      "repositoryUrl": "https://github.com/vercel-labs/mcp-handler",
+      "contractPath": "catalog/contracts/mcp-handler/docrun.json",
+      "scope": "install + createMcpHandler tool registration + local initialize request"
+    },
+    {
+      "id": "composio-core",
+      "name": "Composio TypeScript SDK",
+      "package": "@composio/core",
+      "docsUrl": "https://docs.composio.dev",
+      "repositoryUrl": "https://github.com/ComposioHQ/composio",
+      "contractPath": "catalog/contracts/composio-core/docrun.json",
+      "scope": "install + import + local client with tracking disabled"
+    },
+    {
       "id": "claude-agent-sdk-python",
       "name": "Claude Agent SDK (Python)",
       "package": "claude-agent-sdk",
@@ -180,6 +198,33 @@
       "repositoryUrl": "https://github.com/anthropics/anthropic-sdk-python",
       "contractPath": "catalog/contracts/anthropic-python/docrun.json",
       "scope": "pip install + import + local client construction"
+    },
+    {
+      "id": "fastmcp",
+      "name": "FastMCP (Python)",
+      "package": "fastmcp",
+      "docsUrl": "https://gofastmcp.com",
+      "repositoryUrl": "https://github.com/PrefectHQ/fastmcp",
+      "contractPath": "catalog/contracts/fastmcp/docrun.json",
+      "scope": "pip install + FastMCP tool registration + in-memory client call"
+    },
+    {
+      "id": "agno",
+      "name": "Agno (Python)",
+      "package": "agno",
+      "docsUrl": "https://docs.agno.com",
+      "repositoryUrl": "https://github.com/agno-agi/agno",
+      "contractPath": "catalog/contracts/agno/docrun.json",
+      "scope": "pip install + import + Agent and tool construction"
+    },
+    {
+      "id": "dspy",
+      "name": "DSPy (Python)",
+      "package": "dspy",
+      "docsUrl": "https://dspy.ai",
+      "repositoryUrl": "https://github.com/stanfordnlp/dspy",
+      "contractPath": "catalog/contracts/dspy/docrun.json",
+      "scope": "pip install + Signature and Predict run against local DummyLM"
     }
   ]
 }

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "name": "fastmcp",
+  "files": {
+    "example.py": "import asyncio\nfrom fastmcp import FastMCP, Client\n\nmcp = FastMCP(\"docrun-check\")\n\n@mcp.tool\ndef add(a: int, b: int) -> int:\n    \"\"\"Add two integers.\"\"\"\n    return a + b\n\nasync def main() -> None:\n    async with Client(mcp) as client:\n        tools = await client.list_tools()\n        assert [t.name for t in tools] == [\"add\"], tools\n        result = await client.call_tool(\"add\", {\"a\": 2, \"b\": 3})\n        assert result.data == 5, result\n    print(\"fastmcp-ready\")\n\nasyncio.run(main())\n"
+  },
+  "steps": [
+    {
+      "id": "install",
+      "command": "pip",
+      "args": ["install", "--no-input", "fastmcp"],
+      "timeoutMs": 240000,
+      "expect": {
+        "exitCode": 0
+      }
+    },
+    {
+      "id": "resolved-version",
+      "command": "pip",
+      "args": ["list", "--format=json"],
+      "timeoutMs": 30000,
+      "expect": {
+        "exitCode": 0
+      }
+    },
+    {
+      "id": "verify-server",
+      "command": "python",
+      "args": ["example.py"],
+      "timeoutMs": 30000,
+      "expect": {
+        "exitCode": 0,
+        "stdoutIncludes": ["fastmcp-ready"]
+      }
+    }
+  ]
+}
