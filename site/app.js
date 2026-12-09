@@ -1,4 +1,11 @@
-import { countByRuntime, matchesFilters } from "./filters.js?v=1";
+import {
+  countByRuntime,
+  matchesFilters,
+  parseFilterState,
+  parseTargetHash,
+  serializeFilterState,
+} from "./filters.js?v=2";
+import { computeStreak, describeStreak } from "./streaks.js?v=1";
 
 const REPO_BASE = "https://github.com/efekamak/Docrun";
 const PLATFORMS = ["ubuntu", "windows"];
@@ -386,7 +393,12 @@ function renderProofStrip(platformId, result) {
   return strip;
 }
 
-function renderPlatformSummaryCell(platformId, result) {
+function reproducedKnownIssue(target, platformId) {
+  const issues = Array.isArray(target?.knownIssues) ? target.knownIssues : [];
+  return issues.find((issue) => issue?.platform === platformId && issue.reproduced === true) ?? null;
+}
+
+function renderPlatformSummaryCell(platformId, result, extras = {}) {
   const safeStatus = sanitizeStatus(result?.status, VALID_PLATFORM_STATUSES, "infra_error");
   const cell = el("div", `platform-cell is-${safeStatus}`);
 
@@ -413,6 +425,16 @@ function renderPlatformSummaryCell(platformId, result) {
     const hintEl = el("p", "failure-inline-hint", failureHint);
     hintEl.title = failureHint;
     cell.appendChild(hintEl);
+  }
+
+  if (extras.knownIssue && typeof extras.knownIssue.summary === "string") {
+    const knownEl = el("p", "known-issue-hint", `Known issue: ${extras.knownIssue.summary}`);
+    knownEl.title = extras.knownIssue.summary;
+    cell.appendChild(knownEl);
+  }
+
+  if (extras.streakNote) {
+    cell.appendChild(el("p", `streak-note is-${safeStatus}`, extras.streakNote));
   }
 
   return cell;
@@ -597,6 +619,11 @@ function renderTargetRow(target, historyEntries) {
   const safeAgg = sanitizeStatus(target.aggregateStatus, VALID_AGGREGATE_STATUSES, "incomplete");
   const details = el("details", `target-row is-${safeAgg}`);
   details.dataset.status = safeAgg;
+  const hasSafeId = typeof target.id === "string" && SAFE_SLUG_REGEX.test(target.id);
+  if (hasSafeId) {
+    details.id = `target-${target.id}`;
+  }
+  const knownIssues = Array.isArray(target.knownIssues) ? target.knownIssues : [];
 
   const summary = el("summary", "target-summary");
   const header = el("div", "target-header");
@@ -623,6 +650,13 @@ function renderTargetRow(target, historyEntries) {
     titleLine.appendChild(drift);
   }
 
+  const reproduced = knownIssues.filter((issue) => issue?.reproduced === true);
+  if (reproduced.length > 0) {
+    const knownPill = el("span", "known-pill", "KNOWN ISSUE");
+    knownPill.title = reproduced.map((issue) => issue.summary).join("\n");
+    titleLine.appendChild(knownPill);
+  }
+
   identity.appendChild(titleLine);
   identity.appendChild(el("p", "target-scope", `Scope: ${target.scope}`));
   header.appendChild(identity);
@@ -636,7 +670,12 @@ function renderTargetRow(target, historyEntries) {
 
   const grid = el("div", "platform-grid");
   for (const platformId of PLATFORMS) {
-    grid.appendChild(renderPlatformSummaryCell(platformId, target.results?.[platformId]));
+    grid.appendChild(
+      renderPlatformSummaryCell(platformId, target.results?.[platformId], {
+        knownIssue: reproducedKnownIssue(target, platformId),
+        streakNote: describeStreak(computeStreak(historyEntries, platformId)),
+      }),
+    );
   }
   summary.appendChild(grid);
 
@@ -660,6 +699,11 @@ function renderTargetRow(target, historyEntries) {
     a.target = "_blank";
     links.appendChild(a);
   };
+  if (hasSafeId) {
+    const permalink = el("a", "link", "Link to this SDK");
+    permalink.href = `#target-${target.id}`;
+    links.appendChild(permalink);
+  }
   addLink(target.docsUrl, "Official docs");
   addLink(target.repositoryUrl, "Repository");
   if (
@@ -687,6 +731,11 @@ function renderTargetRow(target, historyEntries) {
     );
   }
 
+  for (const issue of knownIssues) {
+    const notice = renderKnownIssueNotice(issue, target.results?.[issue?.platform]);
+    if (notice) drawer.appendChild(notice);
+  }
+
   // Render failing/infra-error platforms first inside the drawer for fast triage.
   for (const platformId of orderedEvidencePlatforms(target.results)) {
     drawer.appendChild(renderPlatformEvidenceSection(platformId, target.results?.[platformId]));
@@ -694,6 +743,38 @@ function renderTargetRow(target, historyEntries) {
 
   details.appendChild(drawer);
   return details;
+}
+
+function renderKnownIssueNotice(issue, result) {
+  if (!issue || !PLATFORMS.includes(issue.platform) || typeof issue.summary !== "string") {
+    return null;
+  }
+  const platformLabel = PLATFORM_LABELS[issue.platform];
+  const stepLabel = typeof issue.stepId === "string" ? issue.stepId : "unknown";
+  let text;
+  let className = "notice-box is-known";
+  if (issue.reproduced === true) {
+    text = `Known issue on ${platformLabel} (step ${stepLabel}): ${issue.summary} The failure is still reported as a failure.`;
+  } else if (result?.status === "passed") {
+    text = `The known issue declared for ${platformLabel} (step ${stepLabel}) did not reproduce in this run, so it may be fixed. If it stays fixed, remove it from the catalog.`;
+    className = "notice-box";
+  } else if (result?.status === "failed") {
+    text = `This ${platformLabel} failure does not match the known issue declared for step ${stepLabel}, so treat it as a new failure.`;
+    className = "notice-box is-failed";
+  } else {
+    return null;
+  }
+  const box = el("div", className, text);
+  const href = issue.reproduced === true ? safeHttpsUrl(issue.url) : null;
+  if (href) {
+    box.appendChild(document.createTextNode(" "));
+    const a = el("a", "link", "Upstream report");
+    a.href = href;
+    a.rel = "noopener noreferrer";
+    a.target = "_blank";
+    box.appendChild(a);
+  }
+  return box;
 }
 
 function renderFilterButtons(groupEl, label, defs, activeKey, onSelect) {
@@ -742,7 +823,17 @@ function setupToolbar(elements, rows, targets) {
     { key: "python", label: "Python", count: runtimeCounts.python },
   ];
 
-  const state = { query: "", runtime: "all", status: "all" };
+  const state = parseFilterState(window.location.search);
+  if (!statusDefs.some((item) => item.key === state.status)) {
+    state.status = "all";
+  }
+
+  const syncUrl = () => {
+    const next = `${window.location.pathname}${serializeFilterState(state)}${window.location.hash}`;
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(null, "", next);
+    }
+  };
 
   const visibleRows = () => rows.map((r) => r.row).filter((row) => !row.hidden);
 
@@ -773,6 +864,7 @@ function setupToolbar(elements, rows, targets) {
       existingEmpty.remove();
     }
     syncToggleLabel();
+    syncUrl();
   };
 
   renderFilterButtons(runtimeGroupEl, "Runtime", runtimeDefs, state.runtime, (key) => {
@@ -784,7 +876,7 @@ function setupToolbar(elements, rows, targets) {
     apply();
   });
 
-  searchInput.value = "";
+  searchInput.value = state.query;
   searchInput.addEventListener("input", () => {
     state.query = searchInput.value;
     apply();
@@ -810,6 +902,29 @@ function setupToolbar(elements, rows, targets) {
   listEl.addEventListener("toggle", syncToggleLabel, true);
   apply();
   toolbarEl.hidden = false;
+
+  return {
+    clearFilters() {
+      state.query = "";
+      state.runtime = "all";
+      state.status = "all";
+      searchInput.value = "";
+      apply();
+    },
+  };
+}
+
+function revealHashTarget(toolbarApi) {
+  const targetId = parseTargetHash(window.location.hash);
+  if (!targetId) return;
+  const row = document.getElementById(`target-${targetId}`);
+  if (!row) return;
+  if (row.hidden && toolbarApi) {
+    toolbarApi.clearFilters();
+  }
+  row.open = true;
+  row.scrollIntoView({ block: "start" });
+  row.querySelector("summary")?.focus({ preventScroll: true });
 }
 
 async function fetchOptionalHistory() {
@@ -872,6 +987,14 @@ async function boot() {
     };
     setStat("count-pass", data.summary?.passed);
     setStat("count-fail", data.summary?.failed);
+    const knownNode = document.getElementById("count-fail-known");
+    const knownTargets = data.targets.filter(
+      (t) => Array.isArray(t.knownIssues) && t.knownIssues.some((issue) => issue?.reproduced === true),
+    ).length;
+    if (knownNode) {
+      knownNode.textContent = knownTargets > 0 ? `${knownTargets} known issue${knownTargets === 1 ? "" : "s"}` : "";
+      knownNode.hidden = knownTargets === 0;
+    }
     setStat("count-infra", data.summary?.infraErrors);
     setStat("count-incomplete", data.summary?.incomplete);
 
@@ -898,7 +1021,7 @@ async function boot() {
       list.appendChild(row);
     }
 
-    setupToolbar(
+    const toolbarApi = setupToolbar(
       {
         toolbarEl: toolbar,
         searchInput,
@@ -922,6 +1045,8 @@ async function boot() {
     }
 
     list.hidden = false;
+    revealHashTarget(toolbarApi);
+    window.addEventListener("hashchange", () => revealHashTarget(toolbarApi));
   } catch {
     banner.textContent = "Status data could not be loaded.";
     banner.classList.add("is-error");

@@ -24,6 +24,9 @@ type FiltersModule = {
   matchesFilters(target: FilterTarget, filters: Filters | undefined): boolean;
   filterTargets(targets: unknown, filters: Filters | undefined): FilterTarget[];
   countByRuntime(targets: unknown): { all: number; js: number; python: number };
+  parseFilterState(search: unknown): { query: string; runtime: string; status: string };
+  serializeFilterState(state: unknown): string;
+  parseTargetHash(hash: unknown): string | null;
 };
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -130,5 +133,40 @@ describe("site filter helpers", () => {
   it("counts targets per runtime", () => {
     assert.deepEqual(filters.countByRuntime(ALL), { all: 5, js: 2, python: 3 });
     assert.deepEqual(filters.countByRuntime(undefined), { all: 0, js: 0, python: 0 });
+  });
+});
+
+describe("site filter URL state", () => {
+  it("round-trips filter state through the query string", () => {
+    const state = { query: "mcp sdk", runtime: "python", status: "failed" };
+    const search = filters.serializeFilterState(state);
+    assert.equal(search, "?q=mcp+sdk&runtime=python&status=failed");
+    assert.deepEqual(filters.parseFilterState(search), state);
+  });
+
+  it("leaves default filters out of the URL", () => {
+    assert.equal(filters.serializeFilterState({ query: "  ", runtime: "all", status: "all" }), "");
+    assert.equal(filters.serializeFilterState(undefined), "");
+    assert.equal(filters.serializeFilterState({ runtime: "js" }), "?runtime=js");
+  });
+
+  it("falls back to defaults for unknown or malformed values", () => {
+    assert.deepEqual(filters.parseFilterState("?runtime=rust&status=<b>&q="), {
+      query: "",
+      runtime: "all",
+      status: "all",
+    });
+    assert.deepEqual(filters.parseFilterState(undefined), { query: "", runtime: "all", status: "all" });
+    assert.equal(filters.parseFilterState(`?q=${"x".repeat(500)}`).query.length, 100);
+    assert.equal(filters.serializeFilterState({ runtime: "rust", status: "bogus" }), "");
+  });
+
+  it("reads a target id only from a well-formed #target- hash", () => {
+    assert.equal(filters.parseTargetHash("#target-cursor-agent-sdk"), "cursor-agent-sdk");
+    assert.equal(filters.parseTargetHash("#target-"), null);
+    assert.equal(filters.parseTargetHash("#target-Bad_Case"), null);
+    assert.equal(filters.parseTargetHash("#target-a\"onmouseover=\"x"), null);
+    assert.equal(filters.parseTargetHash("#main-content"), null);
+    assert.equal(filters.parseTargetHash(null), null);
   });
 });

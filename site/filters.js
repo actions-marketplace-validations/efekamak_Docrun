@@ -84,3 +84,45 @@ export function countByRuntime(targets) {
   }
   return counts;
 }
+
+const DEFAULT_FILTER_STATE = Object.freeze({ query: "", runtime: "all", status: "all" });
+
+/**
+ * Reads filter state from a location.search string (?q=&runtime=&status=).
+ * Unknown or malformed values fall back to the defaults.
+ */
+export function parseFilterState(search) {
+  let params;
+  try {
+    params = new URLSearchParams(typeof search === "string" ? search : "");
+  } catch {
+    return { ...DEFAULT_FILTER_STATE };
+  }
+  const runtime = params.get("runtime");
+  const status = params.get("status");
+  return {
+    query: (params.get("q") ?? "").slice(0, MAX_QUERY_LENGTH),
+    runtime: RUNTIME_FILTERS.includes(runtime) ? runtime : "all",
+    status: STATUS_FILTERS.includes(status) ? status : "all",
+  };
+}
+
+/** Builds the search string for a filter state; empty when every filter is at its default. */
+export function serializeFilterState(state) {
+  const s = state && typeof state === "object" ? state : {};
+  const params = new URLSearchParams();
+  const query = typeof s.query === "string" ? s.query.trim().slice(0, MAX_QUERY_LENGTH) : "";
+  if (query) params.set("q", query);
+  if (RUNTIME_FILTERS.includes(s.runtime) && s.runtime !== "all") params.set("runtime", s.runtime);
+  if (STATUS_FILTERS.includes(s.status) && s.status !== "all") params.set("status", s.status);
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
+const TARGET_HASH_REGEX = /^#target-([a-z0-9][a-z0-9_-]{0,63})$/;
+
+/** Extracts a target id from a "#target-<id>" location hash, or null. */
+export function parseTargetHash(hash) {
+  const match = typeof hash === "string" ? TARGET_HASH_REGEX.exec(hash) : null;
+  return match ? match[1] : null;
+}

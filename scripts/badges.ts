@@ -3,6 +3,7 @@ import * as path from "node:path";
 import * as z from "zod/v4";
 import {
   REQUIRED_PLATFORMS,
+  countKnownIssueFailures,
   type AggregateStatusDocument,
   type AggregateTargetStatus,
   type PlatformTargetStatus,
@@ -50,8 +51,11 @@ export function formatOverallBadgeMessage(status: AggregateStatusDocument): stri
   switch (status.overallStatus) {
     case "passed":
       return capText(`${s.platformPassed}/${s.platformChecks} checks pass`);
-    case "failed":
-      return capText(`${s.platformFailed} failed, ${s.platformPassed} passed`);
+    case "failed": {
+      const known = countKnownIssueFailures(status.targets);
+      const knownNote = known > 0 ? ` (${known} known issue${known === 1 ? "" : "s"})` : "";
+      return capText(`${s.platformFailed} failed${knownNote}, ${s.platformPassed} passed`);
+    }
     case "infra_error":
       return capText(`${s.platformInfraErrors} infra error, ${s.platformPassed} passed`);
     case "incomplete": {
@@ -64,12 +68,15 @@ export function formatOverallBadgeMessage(status: AggregateStatusDocument): stri
 function formatPlatformBadgeMessage(
   status: PlatformTargetStatus,
   resolvedVersion: string | null,
+  knownIssue = false,
 ): string {
   switch (status) {
     case "passed":
       return capText(resolvedVersion ? `pass (${resolvedVersion})` : "pass");
-    case "failed":
-      return capText(resolvedVersion ? `fail (${resolvedVersion})` : "fail");
+    case "failed": {
+      const label = knownIssue ? "fail, known issue" : "fail";
+      return capText(resolvedVersion ? `${label} (${resolvedVersion})` : label);
+    }
     case "infra_error":
       return "infra error";
     case "not_run":
@@ -105,7 +112,11 @@ export function generateBadges(
       const badge = ShieldsEndpointSchema.parse({
         schemaVersion: 1,
         label: capText(`${target.id} (${platform})`),
-        message: formatPlatformBadgeMessage(result.status, result.resolvedVersion),
+        message: formatPlatformBadgeMessage(
+          result.status,
+          result.resolvedVersion,
+          (target.knownIssues ?? []).some((issue) => issue.platform === platform && issue.reproduced),
+        ),
         color: statusToBadgeColor(result.status),
       });
       badges.set(filename, badge);

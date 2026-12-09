@@ -192,6 +192,19 @@ export const PlatformRunOverviewSchema = z
 
 export type PlatformRunOverview = z.infer<typeof PlatformRunOverviewSchema>;
 
+export const AggregateKnownIssueSchema = z
+  .object({
+    platform: PlatformIdSchema,
+    stepId: z.string().regex(SLUG_REGEX),
+    summary: z.string().min(10).max(240),
+    url: HttpsUrlSchema.nullable(),
+    // True only when this run failed on the declared platform at the declared step.
+    reproduced: z.boolean(),
+  })
+  .strict();
+
+export type AggregateKnownIssue = z.infer<typeof AggregateKnownIssueSchema>;
+
 export const AggregateTargetSchema = z
   .object({
     id: z.string().regex(SLUG_REGEX),
@@ -205,6 +218,7 @@ export const AggregateTargetSchema = z
     }),
     aggregateStatus: AggregateTargetStatusSchema,
     versionDrift: z.boolean(),
+    knownIssues: z.array(AggregateKnownIssueSchema).max(2).optional(),
     results: z
       .object({
         ubuntu: PlatformTargetResultSchema,
@@ -310,6 +324,39 @@ export function computeOverallStatus(
     return "incomplete";
   }
   return "passed";
+}
+
+/**
+ * Pairs each declared known issue with this run's result. A known issue never
+ * changes a status; `reproduced` only says whether the failure matched it.
+ */
+export function resolveKnownIssues(
+  declared: ReadonlyArray<{ platform: PlatformId; stepId: string; summary: string; url?: string }>,
+  results: Record<PlatformId, { status: PlatformTargetStatus; firstFailedStepId: string | null }>,
+): AggregateKnownIssue[] {
+  return declared.map((issue) => {
+    const result = results[issue.platform];
+    return {
+      platform: issue.platform,
+      stepId: issue.stepId,
+      summary: issue.summary,
+      url: issue.url ?? null,
+      reproduced: result.status === "failed" && result.firstFailedStepId === issue.stepId,
+    };
+  });
+}
+
+/** Counts failed platform checks that match a declared known issue. */
+export function countKnownIssueFailures(
+  targets: ReadonlyArray<{ knownIssues?: ReadonlyArray<{ reproduced: boolean }> }>,
+): number {
+  let count = 0;
+  for (const target of targets) {
+    for (const issue of target.knownIssues ?? []) {
+      if (issue.reproduced) count += 1;
+    }
+  }
+  return count;
 }
 
 export function computeVersionDrift(

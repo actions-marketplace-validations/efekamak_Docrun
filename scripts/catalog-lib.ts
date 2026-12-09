@@ -21,7 +21,8 @@ import {
 import { sanitizePublicExcerpt as sanitizeSharedPublicExcerpt } from "../bot/lib/public-output.js";
 import { CATALOG_LIMITS } from "./catalog-limits.js";
 import { ShieldsEndpointSchema, generateBadges, writeBadges } from "./badges.js";
-import { HistoryDocumentSchema } from "./history.js";
+import { buildStatusFeed } from "./feed.js";
+import { HistoryDocumentSchema, type HistoryDocument } from "./history.js";
 import { collectPlatformEnvironment } from "./platform-metadata.js";
 import {
   AggregateStatusDocumentSchema,
@@ -55,6 +56,30 @@ const HttpsUrlSchema = z.string().refine(isHttpsUrl, {
   message: "URL must use https:// with a valid hostname.",
 });
 
+const CONTROL_CHAR_REGEX = /[\x00-\x1f\x7f]/;
+
+/**
+ * A declared, already understood failure on one platform. It never changes a
+ * result's status: the status page and feed only add the summary as context,
+ * and flag the declaration as stale once the failure stops reproducing.
+ */
+export const CatalogKnownIssueSchema = z
+  .object({
+    platform: z.enum(["ubuntu", "windows"]),
+    stepId: z.string().regex(SLUG_REGEX, "Known issue stepId must be a contract step id."),
+    summary: z
+      .string()
+      .min(10)
+      .max(240)
+      .refine((text) => !CONTROL_CHAR_REGEX.test(text), {
+        message: "Known issue summary must not contain control characters.",
+      }),
+    url: HttpsUrlSchema.optional(),
+  })
+  .strict();
+
+export type CatalogKnownIssue = z.infer<typeof CatalogKnownIssueSchema>;
+
 export const CatalogTargetSchema = z
   .object({
     id: z.string().regex(SLUG_REGEX, "Target id must be a lowercase slug (a-z, 0-9, -, _)."),
@@ -68,6 +93,25 @@ export const CatalogTargetSchema = z
       message: "contractPath must stay inside the repository.",
     }),
     scope: z.string().min(3).max(120),
+    knownIssues: z
+      .array(CatalogKnownIssueSchema)
+      .min(1)
+      .max(2)
+      .superRefine((issues, ctx) => {
+        const platforms = new Set<string>();
+        for (let i = 0; i < issues.length; i += 1) {
+          const platform = issues[i].platform;
+          if (platforms.has(platform)) {
+            ctx.addIssue({
+              code: "custom",
+              path: [i, "platform"],
+              message: `Only one known issue per platform (duplicate "${platform}").`,
+            });
+          }
+          platforms.add(platform);
+        }
+      })
+      .optional(),
   })
   .strict();
 
@@ -292,6 +336,14 @@ export async function loadAndValidateCatalog(
     if (policyErrors.length > 0) {
       errors.push(...policyErrors);
       continue;
+    }
+    const stepIds = new Set(loaded.contract.steps.map((step) => step.id));
+    for (const issue of target.knownIssues ?? []) {
+      if (!stepIds.has(issue.stepId)) {
+        errors.push(
+          `target "${target.id}": known issue for ${issue.platform} names step "${issue.stepId}", which is not in ${target.contractPath}.`,
+        );
+      }
     }
     contracts.set(target.id, loaded.contract);
   }
@@ -689,6 +741,7 @@ export async function buildStatusSite(options: {
   }
 
   let validatedHistoryText: string | null = null;
+  let validatedHistory: HistoryDocument | null = null;
   if (options.historyJsonPath) {
     const historyText = await readBoundedTextFile(
       options.historyJsonPath,
@@ -712,6 +765,7 @@ export async function buildStatusSite(options: {
           .join("; ")}`,
       );
     }
+    validatedHistory = parsedHistory.data;
     validatedHistoryText = `${JSON.stringify(parsedHistory.data, null, 2)}\n`;
   }
 
@@ -736,6 +790,13 @@ export async function buildStatusSite(options: {
   if (validatedHistoryText !== null) {
     await fs.writeFile(path.join(resolvedOutDir, "history.json"), validatedHistoryText, "utf8");
   }
+
+  // Always written, so the feed URL keeps working even before history exists.
+  await fs.writeFile(
+    path.join(resolvedOutDir, "feed.xml"),
+    buildStatusFeed(validatedHistory, parsedStatus.data),
+    "utf8",
+  );
 
   const outBadgesDir = path.join(resolvedOutDir, "badges");
   if (options.badgesDir) {

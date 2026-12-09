@@ -19,7 +19,13 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=5" />
+    <link
+      rel="alternate"
+      type="application/atom+xml"
+      title="docrun quickstart status changes"
+      href="./feed.xml"
+    />
+    <link rel="stylesheet" href="./styles.css?v=6" />
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to verification ledger</a>
@@ -66,6 +72,7 @@
           <div class="summary-stat stat-fail">
             <span id="count-fail" class="stat-value mono tabular">-</span>
             <span class="stat-label">FAIL</span>
+            <span id="count-fail-known" class="stat-subnote" hidden></span>
           </div>
           <div class="summary-stat stat-infra">
             <span id="count-infra" class="stat-value mono tabular">-</span>
@@ -134,7 +141,8 @@
           <code>npm</code>, <code>python</code>, <code>pip</code>, and <code>uv</code> steps with
           <code>shell: false</code> in fresh temporary workspaces on ephemeral Ubuntu and Windows
           runners with no repository secrets. Output is bounded and redacted. History shows
-          best-effort recent snapshots, not uptime or SLA.
+          best-effort recent snapshots, not uptime or SLA. A known issue adds context to a
+          failure; it never turns a failure into a pass.
         </p>
         <p class="footnote-links">
           <a class="link" href="https://github.com/efekamak/Docrun" rel="noopener noreferrer">Source on GitHub</a>
@@ -144,10 +152,12 @@
           <a class="link" href="./history.json">Raw history.json</a>
           <span aria-hidden="true">·</span>
           <a class="link" href="./badges/overall.json">Overall badge JSON</a>
+          <span aria-hidden="true">·</span>
+          <a class="link" href="./feed.xml">Status change feed (Atom)</a>
         </p>
       </footer>
     </div>
 
-    <script type="module" src="./app.js?v=4"></script>
+    <script type="module" src="./app.js?v=5"></script>
   </body>
 </html>

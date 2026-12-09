@@ -29,12 +29,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: efekamak/Docrun@v0.5.0
+      - uses: efekamak/Docrun@v0.6.0
         with:
           contract: docrun.json
 ```
 
-Pin to an exact release tag (`@v0.5.0`) or a full commit SHA for stricter supply-chain control. Do not pin to `@main`.
+Pin to an exact release tag (`@v0.6.0`) or a full commit SHA for stricter supply-chain control. Do not pin to `@main`.
 
 ### Action inputs
 
@@ -100,13 +100,42 @@ Unit tests often pass in a maintainer's repository while the published quickstar
 - **Agno (Python)** (`agno`): pip install + import + `Agent` and tool construction
 - **DSPy (Python)** (`dspy`): pip install + `Signature` and `Predict` run against a local `DummyLM`
 
-Each row on the status page reports only what its declared contract ran on the recorded Ubuntu and Windows runners, not full SDK health, paid API calls, or uptime/SLA. Contract smoke scripts use no API keys and make no model calls. The page can be filtered by SDK name or package, runtime (JS/TS or Python), and status, with no frontend dependencies.
+Each row on the status page reports only what its declared contract ran on the recorded Ubuntu and Windows runners, not full SDK health, paid API calls, or uptime/SLA. Contract smoke scripts use no API keys and make no model calls. The page has no frontend dependencies and offers:
+
+- Filters by SDK name or package, runtime (JS/TS or Python), and status. The active filters are kept in the URL (`?q=mcp&runtime=python&status=failed`), so a filtered view can be shared.
+- A link to each SDK (`#target-<id>`, for example [`#target-fastmcp`](https://efekamak.github.io/Docrun/#target-fastmcp)) that opens its row with the evidence.
+- A short note per platform from the recent history, such as "Failing since Dec 3" or "Passing again since Dec 8".
+- Known issue notes for failures that are already understood (see [Known issues](#known-issues)).
 
 Published static data on GitHub Pages:
 
 - `status.json`: schema v2 aggregate document with per-platform results, exact installed versions, OS/Node/npm metadata, version drift flags, and redacted step evidence.
 - `history.json`: best-effort 7-day UTC snapshot history (compact statuses and resolved versions only, no stdout/stderr).
 - `badges/overall.json` and `badges/<target-id>-<ubuntu|windows>.json`: Shields endpoint JSON files.
+- `feed.xml`: an Atom feed with one entry each time a target's status changes on a platform between two daily runs (for example "Mastra failing on Windows" or "Mastra passing again on Windows"). Subscribe to it in any feed reader to hear about breakages and recoveries. Entries carry statuses and versions only, never step output.
+
+### Known issues
+
+A catalog target can declare a failure that is already understood, at most one per platform:
+
+```json
+"knownIssues": [
+  {
+    "platform": "windows",
+    "stepId": "init-agent",
+    "summary": "agent-sdk init spawns npm.cmd without shell: true, which Node.js rejects on Windows with spawn EINVAL, so the scaffold step stops before validate runs.",
+    "url": "https://github.com/example/sdk/issues/1"
+  }
+]
+```
+
+A known issue never changes a result. The check still fails, the target and overall status stay `failed`, and badges stay red. It only adds context:
+
+- When the run fails on that platform at that step, the page shows a `KNOWN ISSUE` label and the summary, and badge messages say so (for example `fail, known issue (0.7.8)`).
+- When the run fails at a different step, the page says the failure does not match the known issue, so it reads as a new failure.
+- When the platform passes again, the page says the known issue did not reproduce, so the entry can be removed.
+
+`catalog:validate` rejects a known issue whose `stepId` is not a step in the target's contract. The `url` is optional and must use `https://`.
 
 ## 3. Run locally
 
@@ -117,6 +146,7 @@ npm ci
 npm run check
 node --check site/app.js
 node --check site/filters.js
+node --check site/streaks.js
 npm test
 npm run validate
 npm run catalog:validate

@@ -8,7 +8,14 @@
       "docsUrl": "https://cursor.com/docs/agent-sdk",
       "repositoryUrl": "https://github.com/cursor/cursor",
       "contractPath": "catalog/contracts/cursor-agent-sdk/docrun.json",
-      "scope": "install + scaffold a local agent + validate"
+      "scope": "install + scaffold a local agent + validate",
+      "knownIssues": [
+        {
+          "platform": "windows",
+          "stepId": "init-agent",
+          "summary": "agent-sdk init spawns npm.cmd without shell: true, which Node.js rejects on Windows with spawn EINVAL, so the scaffold step stops before validate runs."
+        }
+      ]
     },
     {
       "id": "claude-agent-sdk",

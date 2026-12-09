@@ -371,9 +371,26 @@ describe("catalog runner and status site integration", () => {
       });
 
       const builtFiles = await fs.readdir(outDir);
-      for (const required of ["index.html", "styles.css", "app.js", "status.json", "history.json", ".nojekyll"]) {
+      for (const required of [
+        "index.html",
+        "styles.css",
+        "app.js",
+        "filters.js",
+        "streaks.js",
+        "status.json",
+        "history.json",
+        "feed.xml",
+        ".nojekyll",
+      ]) {
         assert.ok(builtFiles.includes(required), required);
       }
+
+      const feedXml = await fs.readFile(path.join(outDir, "feed.xml"), "utf8");
+      assert.ok(feedXml.startsWith('<?xml version="1.0" encoding="utf-8"?>'));
+      assert.ok(feedXml.includes(`<updated>${aggregate.generatedAt}</updated>`));
+      // One snapshot has nothing to compare against, so the feed has no entries yet.
+      assert.equal(feedXml.includes("<entry>"), false);
+      assert.equal(feedXml.includes("ghs_SECRETTOKEN1234567890123456"), false);
       for (const asset of ["index.html", "styles.css", "app.js"]) {
         const stat = await fs.stat(path.join(outDir, asset));
         assert.ok(stat.size > 0, asset);

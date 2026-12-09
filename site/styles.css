@@ -1159,3 +1159,59 @@ button {
     animation: none !important;
   }
 }
+
+/* Known issues: context only, the failure styling stays as is */
+.known-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--not-run-border);
+  background: var(--not-run-bg);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.known-issue-hint {
+  margin: 6px 0 0;
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notice-box.is-known {
+  background: var(--not-run-bg);
+  border-color: var(--not-run-border);
+  color: var(--ink-secondary);
+}
+
+.stat-subnote {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+/* "Failing since" notes built from history.json */
+.streak-note {
+  margin: 6px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.streak-note.is-failed {
+  color: var(--failed);
+}
+
+.streak-note.is-infra_error {
+  color: var(--infra);
+}
+
+.streak-note.is-passed {
+  color: var(--verified);
+}

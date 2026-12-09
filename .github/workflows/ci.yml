@@ -148,6 +148,8 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: node --check site/app.js
+      - run: node --check site/filters.js
+      - run: node --check site/streaks.js
       - run: npm run action:verify
       - name: Verify committed dist-action bundle is up to date (Ubuntu)
         if: runner.os == 'Linux'
