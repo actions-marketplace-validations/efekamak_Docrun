@@ -9,7 +9,7 @@
       "id": "install",
       "command": "npm",
       "args": ["install", "@grok/agent-sdk@latest"],
-      "timeoutMs": 240000,
+      "timeoutMs": 360000,
       "expect": {
         "exitCode": 0
       }
