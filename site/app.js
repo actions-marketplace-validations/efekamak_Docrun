@@ -1,3 +1,12 @@
+import {
+  countByRuntime,
+  matchesFilters,
+  parseFilterState,
+  parseTargetHash,
+  serializeFilterState,
+} from "./filters.js?v=2";
+import { computeStreak, describeStreak } from "./streaks.js?v=1";
+
 const REPO_BASE = "https://github.com/efekamak/Docrun";
 const PLATFORMS = ["ubuntu", "windows"];
 const PLATFORM_LABELS = {
@@ -384,7 +393,12 @@ function renderProofStrip(platformId, result) {
   return strip;
 }
 
-function renderPlatformSummaryCell(platformId, result) {
+function reproducedKnownIssue(target, platformId) {
+  const issues = Array.isArray(target?.knownIssues) ? target.knownIssues : [];
+  return issues.find((issue) => issue?.platform === platformId && issue.reproduced === true) ?? null;
+}
+
+function renderPlatformSummaryCell(platformId, result, extras = {}) {
   const safeStatus = sanitizeStatus(result?.status, VALID_PLATFORM_STATUSES, "infra_error");
   const cell = el("div", `platform-cell is-${safeStatus}`);
 
@@ -411,6 +425,16 @@ function renderPlatformSummaryCell(platformId, result) {
     const hintEl = el("p", "failure-inline-hint", failureHint);
     hintEl.title = failureHint;
     cell.appendChild(hintEl);
+  }
+
+  if (extras.knownIssue && typeof extras.knownIssue.summary === "string") {
+    const knownEl = el("p", "known-issue-hint", `Known issue: ${extras.knownIssue.summary}`);
+    knownEl.title = extras.knownIssue.summary;
+    cell.appendChild(knownEl);
+  }
+
+  if (extras.streakNote) {
+    cell.appendChild(el("p", `streak-note is-${safeStatus}`, extras.streakNote));
   }
 
   return cell;
@@ -595,6 +619,11 @@ function renderTargetRow(target, historyEntries) {
   const safeAgg = sanitizeStatus(target.aggregateStatus, VALID_AGGREGATE_STATUSES, "incomplete");
   const details = el("details", `target-row is-${safeAgg}`);
   details.dataset.status = safeAgg;
+  const hasSafeId = typeof target.id === "string" && SAFE_SLUG_REGEX.test(target.id);
+  if (hasSafeId) {
+    details.id = `target-${target.id}`;
+  }
+  const knownIssues = Array.isArray(target.knownIssues) ? target.knownIssues : [];
 
   const summary = el("summary", "target-summary");
   const header = el("div", "target-header");
@@ -621,6 +650,13 @@ function renderTargetRow(target, historyEntries) {
     titleLine.appendChild(drift);
   }
 
+  const reproduced = knownIssues.filter((issue) => issue?.reproduced === true);
+  if (reproduced.length > 0) {
+    const knownPill = el("span", "known-pill", "KNOWN ISSUE");
+    knownPill.title = reproduced.map((issue) => issue.summary).join("\n");
+    titleLine.appendChild(knownPill);
+  }
+
   identity.appendChild(titleLine);
   identity.appendChild(el("p", "target-scope", `Scope: ${target.scope}`));
   header.appendChild(identity);
@@ -634,7 +670,12 @@ function renderTargetRow(target, historyEntries) {
 
   const grid = el("div", "platform-grid");
   for (const platformId of PLATFORMS) {
-    grid.appendChild(renderPlatformSummaryCell(platformId, target.results?.[platformId]));
+    grid.appendChild(
+      renderPlatformSummaryCell(platformId, target.results?.[platformId], {
+        knownIssue: reproducedKnownIssue(target, platformId),
+        streakNote: describeStreak(computeStreak(historyEntries, platformId)),
+      }),
+    );
   }
   summary.appendChild(grid);
 
@@ -658,6 +699,11 @@ function renderTargetRow(target, historyEntries) {
     a.target = "_blank";
     links.appendChild(a);
   };
+  if (hasSafeId) {
+    const permalink = el("a", "link", "Link to this SDK");
+    permalink.href = `#target-${target.id}`;
+    links.appendChild(permalink);
+  }
   addLink(target.docsUrl, "Official docs");
   addLink(target.repositoryUrl, "Repository");
   if (
@@ -685,6 +731,11 @@ function renderTargetRow(target, historyEntries) {
     );
   }
 
+  for (const issue of knownIssues) {
+    const notice = renderKnownIssueNotice(issue, target.results?.[issue?.platform]);
+    if (notice) drawer.appendChild(notice);
+  }
+
   // Render failing/infra-error platforms first inside the drawer for fast triage.
   for (const platformId of orderedEvidencePlatforms(target.results)) {
     drawer.appendChild(renderPlatformEvidenceSection(platformId, target.results?.[platformId]));
@@ -694,84 +745,186 @@ function renderTargetRow(target, historyEntries) {
   return details;
 }
 
-function setupToolbar(toolbarEl, filterGroupEl, toggleAllBtn, listEl, targets) {
-  const counts = {
-    all: targets.length,
-    failed: 0,
-    infra_error: 0,
-    incomplete: 0,
-    passed: 0,
-  };
+function renderKnownIssueNotice(issue, result) {
+  if (!issue || !PLATFORMS.includes(issue.platform) || typeof issue.summary !== "string") {
+    return null;
+  }
+  const platformLabel = PLATFORM_LABELS[issue.platform];
+  const stepLabel = typeof issue.stepId === "string" ? issue.stepId : "unknown";
+  let text;
+  let className = "notice-box is-known";
+  if (issue.reproduced === true) {
+    text = `Known issue on ${platformLabel} (step ${stepLabel}): ${issue.summary} The failure is still reported as a failure.`;
+  } else if (result?.status === "passed") {
+    text = `The known issue declared for ${platformLabel} (step ${stepLabel}) did not reproduce in this run, so it may be fixed. If it stays fixed, remove it from the catalog.`;
+    className = "notice-box";
+  } else if (result?.status === "failed") {
+    text = `This ${platformLabel} failure does not match the known issue declared for step ${stepLabel}, so treat it as a new failure.`;
+    className = "notice-box is-failed";
+  } else {
+    return null;
+  }
+  const box = el("div", className, text);
+  const href = issue.reproduced === true ? safeHttpsUrl(issue.url) : null;
+  if (href) {
+    box.appendChild(document.createTextNode(" "));
+    const a = el("a", "link", "Upstream report");
+    a.href = href;
+    a.rel = "noopener noreferrer";
+    a.target = "_blank";
+    box.appendChild(a);
+  }
+  return box;
+}
+
+function renderFilterButtons(groupEl, label, defs, activeKey, onSelect) {
+  groupEl.replaceChildren();
+  groupEl.appendChild(el("span", "filter-group-label", label));
+  for (const item of defs) {
+    const btn = el("button", item.extraClass ? `filter-btn ${item.extraClass}` : "filter-btn");
+    btn.type = "button";
+    btn.dataset.filter = item.key;
+    btn.setAttribute("aria-pressed", item.key === activeKey ? "true" : "false");
+    btn.appendChild(el("span", "", item.label));
+    btn.appendChild(el("span", "filter-count", String(item.count)));
+    btn.addEventListener("click", () => onSelect(item.key));
+    groupEl.appendChild(btn);
+  }
+}
+
+function syncPressed(groupEl, activeKey) {
+  for (const btn of groupEl.querySelectorAll("button.filter-btn")) {
+    btn.setAttribute("aria-pressed", btn.dataset.filter === activeKey ? "true" : "false");
+  }
+}
+
+function setupToolbar(elements, rows, targets) {
+  const { toolbarEl, searchInput, runtimeGroupEl, statusGroupEl, resultEl, toggleAllBtn, listEl } =
+    elements;
+
+  const statusCounts = { all: targets.length, passed: 0, failed: 0, infra_error: 0, incomplete: 0 };
   for (const t of targets) {
     const st = sanitizeStatus(t.aggregateStatus, VALID_AGGREGATE_STATUSES, "incomplete");
-    counts[st] = (counts[st] || 0) + 1;
+    statusCounts[st] += 1;
+  }
+  const runtimeCounts = countByRuntime(targets);
+
+  const statusDefs = [
+    { key: "all", label: "All", count: statusCounts.all },
+    { key: "passed", label: "Passing", count: statusCounts.passed },
+    { key: "failed", label: "Failing", count: statusCounts.failed, extraClass: "is-fail-pill" },
+    { key: "infra_error", label: "Infra error", count: statusCounts.infra_error },
+    { key: "incomplete", label: "Incomplete", count: statusCounts.incomplete },
+  ].filter((item) => item.count > 0 || ["all", "passed", "failed"].includes(item.key));
+
+  const runtimeDefs = [
+    { key: "all", label: "All", count: runtimeCounts.all },
+    { key: "js", label: "JS/TS", count: runtimeCounts.js },
+    { key: "python", label: "Python", count: runtimeCounts.python },
+  ];
+
+  const state = parseFilterState(window.location.search);
+  if (!statusDefs.some((item) => item.key === state.status)) {
+    state.status = "all";
   }
 
-  const filterDefs = [
-    { key: "all", label: "All", count: counts.all },
-    { key: "failed", label: "Failed", count: counts.failed, extraClass: "is-fail-pill" },
-    { key: "infra_error", label: "Infra error", count: counts.infra_error },
-    { key: "incomplete", label: "Incomplete", count: counts.incomplete },
-    { key: "passed", label: "Passed", count: counts.passed },
-  ].filter((item) => item.key === "all" || item.count > 0);
-
-  let activeFilter = "all";
-
-  const visibleRows = () =>
-    Array.from(listEl.querySelectorAll("details.target-row")).filter((row) => !row.hidden);
-
-  const syncToggleLabel = () => {
-    const rows = visibleRows();
-    const allOpen = rows.length > 0 && rows.every((row) => row.open);
-    toggleAllBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+  const syncUrl = () => {
+    const next = `${window.location.pathname}${serializeFilterState(state)}${window.location.hash}`;
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(null, "", next);
+    }
   };
 
-  const applyFilter = (filterKey) => {
-    activeFilter = filterKey;
-    for (const btn of filterGroupEl.querySelectorAll("button.filter-btn")) {
-      btn.setAttribute("aria-pressed", btn.dataset.filter === activeFilter ? "true" : "false");
-    }
+  const visibleRows = () => rows.map((r) => r.row).filter((row) => !row.hidden);
+
+  const syncToggleLabel = () => {
+    const shown = visibleRows();
+    const allOpen = shown.length > 0 && shown.every((row) => row.open);
+    toggleAllBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+    toggleAllBtn.disabled = shown.length === 0;
+  };
+
+  const apply = () => {
+    syncPressed(runtimeGroupEl, state.runtime);
+    syncPressed(statusGroupEl, state.status);
     let shown = 0;
-    for (const row of listEl.querySelectorAll("details.target-row")) {
-      const matches = activeFilter === "all" || row.dataset.status === activeFilter;
+    for (const { row, target } of rows) {
+      const matches = matchesFilters(target, state);
       row.hidden = !matches;
       if (matches) shown += 1;
     }
+    resultEl.textContent =
+      shown === rows.length ? `${rows.length} SDKs` : `${shown} of ${rows.length} SDKs`;
     const existingEmpty = listEl.querySelector(".empty-filter");
     if (shown === 0) {
       if (!existingEmpty) {
-        listEl.appendChild(el("div", "empty-filter", "No contracts match the selected filter."));
+        listEl.appendChild(el("div", "empty-filter", "No contracts match the current filters."));
       }
     } else if (existingEmpty) {
       existingEmpty.remove();
     }
     syncToggleLabel();
+    syncUrl();
   };
 
-  filterGroupEl.replaceChildren();
-  for (const item of filterDefs) {
-    const btn = el("button", item.extraClass ? `filter-btn ${item.extraClass}` : "filter-btn");
-    btn.type = "button";
-    btn.dataset.filter = item.key;
-    btn.setAttribute("aria-pressed", item.key === activeFilter ? "true" : "false");
-    btn.appendChild(el("span", "", item.label));
-    btn.appendChild(el("span", "filter-count", String(item.count)));
-    btn.addEventListener("click", () => applyFilter(item.key));
-    filterGroupEl.appendChild(btn);
-  }
+  renderFilterButtons(runtimeGroupEl, "Runtime", runtimeDefs, state.runtime, (key) => {
+    state.runtime = key;
+    apply();
+  });
+  renderFilterButtons(statusGroupEl, "Status", statusDefs, state.status, (key) => {
+    state.status = key;
+    apply();
+  });
+
+  searchInput.value = state.query;
+  searchInput.addEventListener("input", () => {
+    state.query = searchInput.value;
+    apply();
+  });
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && searchInput.value !== "") {
+      event.preventDefault();
+      searchInput.value = "";
+      state.query = "";
+      apply();
+    }
+  });
 
   toggleAllBtn.addEventListener("click", () => {
-    const rows = visibleRows();
-    const shouldOpen = !rows.every((row) => row.open);
-    for (const row of rows) {
+    const shown = visibleRows();
+    const shouldOpen = !shown.every((row) => row.open);
+    for (const row of shown) {
       row.open = shouldOpen;
     }
     syncToggleLabel();
   });
 
   listEl.addEventListener("toggle", syncToggleLabel, true);
-  syncToggleLabel();
+  apply();
   toolbarEl.hidden = false;
+
+  return {
+    clearFilters() {
+      state.query = "";
+      state.runtime = "all";
+      state.status = "all";
+      searchInput.value = "";
+      apply();
+    },
+  };
+}
+
+function revealHashTarget(toolbarApi) {
+  const targetId = parseTargetHash(window.location.hash);
+  if (!targetId) return;
+  const row = document.getElementById(`target-${targetId}`);
+  if (!row) return;
+  if (row.hidden && toolbarApi) {
+    toolbarApi.clearFilters();
+  }
+  row.open = true;
+  row.scrollIntoView({ block: "start" });
+  row.querySelector("summary")?.focus({ preventScroll: true });
 }
 
 async function fetchOptionalHistory() {
@@ -791,7 +944,10 @@ async function fetchOptionalHistory() {
 async function boot() {
   const banner = document.getElementById("state-banner");
   const toolbar = document.getElementById("ledger-toolbar");
-  const filterGroup = document.getElementById("filter-group");
+  const searchInput = document.getElementById("target-search");
+  const runtimeGroup = document.getElementById("runtime-group");
+  const statusGroup = document.getElementById("status-group");
+  const filterResult = document.getElementById("filter-result");
   const toggleAllBtn = document.getElementById("toggle-all-btn");
   const list = document.getElementById("targets-list");
   const envStrip = document.getElementById("platform-env-strip");
@@ -831,6 +987,14 @@ async function boot() {
     };
     setStat("count-pass", data.summary?.passed);
     setStat("count-fail", data.summary?.failed);
+    const knownNode = document.getElementById("count-fail-known");
+    const knownTargets = data.targets.filter(
+      (t) => Array.isArray(t.knownIssues) && t.knownIssues.some((issue) => issue?.reproduced === true),
+    ).length;
+    if (knownNode) {
+      knownNode.textContent = knownTargets > 0 ? `${knownTargets} known issue${knownTargets === 1 ? "" : "s"}` : "";
+      knownNode.hidden = knownTargets === 0;
+    }
     setStat("count-infra", data.summary?.infraErrors);
     setStat("count-incomplete", data.summary?.incomplete);
 
@@ -850,11 +1014,26 @@ async function boot() {
     }
 
     const historyByTarget = indexHistoryByTarget(historyDays);
+    const rows = [];
     for (const target of data.targets) {
-      list.appendChild(renderTargetRow(target, historyByTarget.get(target.id)));
+      const row = renderTargetRow(target, historyByTarget.get(target.id));
+      rows.push({ row, target });
+      list.appendChild(row);
     }
 
-    setupToolbar(toolbar, filterGroup, toggleAllBtn, list, data.targets);
+    const toolbarApi = setupToolbar(
+      {
+        toolbarEl: toolbar,
+        searchInput,
+        runtimeGroupEl: runtimeGroup,
+        statusGroupEl: statusGroup,
+        resultEl: filterResult,
+        toggleAllBtn,
+        listEl: list,
+      },
+      rows,
+      data.targets,
+    );
 
     if (data.legacyV1) {
       banner.textContent =
@@ -866,6 +1045,8 @@ async function boot() {
     }
 
     list.hidden = false;
+    revealHashTarget(toolbarApi);
+    window.addEventListener("hashchange", () => revealHashTarget(toolbarApi));
   } catch {
     banner.textContent = "Status data could not be loaded.";
     banner.classList.add("is-error");

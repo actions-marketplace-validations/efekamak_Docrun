@@ -8,6 +8,7 @@ import {
   computeAggregateStatus,
   computeOverallStatus,
   computeVersionDrift,
+  resolveKnownIssues,
   summarizeAggregateTargets,
   type AggregateStatusDocument,
   type AggregateTarget,
@@ -280,6 +281,9 @@ export function mergePlatformRuns(input: MergePlatformRunsInput): AggregateStatu
       contractPath: catalogTarget.contractPath,
       aggregateStatus,
       versionDrift,
+      ...(catalogTarget.knownIssues
+        ? { knownIssues: resolveKnownIssues(catalogTarget.knownIssues, results) }
+        : {}),
       results,
     };
   });

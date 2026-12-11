@@ -30,12 +30,45 @@ import {
 const REPO_ROOT = process.cwd();
 
 describe("catalog validation and security", () => {
-  it("validates the real repository catalog/targets.json and all 20 contracts", async () => {
+  it("validates the real repository catalog/targets.json and all 25 contracts", async () => {
     const outcome = await loadAndValidateCatalog(REPO_ROOT, "catalog/targets.json");
     assert.equal(outcome.ok, true);
     if (!outcome.ok) return;
-    assert.equal(outcome.catalog.targets.length, 20);
-    assert.equal(outcome.contracts.size, 20);
+    assert.equal(outcome.catalog.targets.length, 25);
+    assert.equal(outcome.contracts.size, 25);
+  });
+
+  it("keeps every catalog contract on the install, resolved-version, verify pattern", async () => {
+    const outcome = await loadAndValidateCatalog(REPO_ROOT, "catalog/targets.json");
+    assert.equal(outcome.ok, true);
+    if (!outcome.ok) return;
+    for (const target of outcome.catalog.targets) {
+      const contract: QuickstartContract | undefined = outcome.contracts.get(target.id);
+      assert.ok(contract, target.id);
+      const steps: QuickstartContract["steps"] = contract.steps;
+      const [install, resolved] = steps;
+      const last = steps[steps.length - 1];
+      assert.equal(install.id, "install", target.id);
+      assert.equal(resolved.id, "resolved-version", target.id);
+      assert.ok((last.expect.stdoutIncludes ?? []).length > 0, `${target.id} needs a stdout marker`);
+
+      const isPython = steps.some((s) => ["pip", "python", "uv"].includes(s.command));
+      if (isPython) {
+        assert.equal(install.command, "pip", target.id);
+        assert.deepEqual(install.args, ["install", "--no-input", target.package], target.id);
+        assert.equal(install.timeoutMs, 240000, target.id);
+        assert.deepEqual(resolved.args, ["list", "--format=json"], target.id);
+        // The status page infers runtime from scope text when no steps were recorded.
+        assert.match(target.scope, /^(pip|uv) /, target.id);
+      } else {
+        assert.equal(install.command, "npm", target.id);
+        assert.equal(install.args[0], "install", target.id);
+        assert.ok(install.args.includes(`${target.package}@latest`), target.id);
+        assert.deepEqual(resolved.args, ["list", target.package, "--depth=0", "--json"], target.id);
+        assert.doesNotMatch(target.scope, /^(pip|uv) /, target.id);
+      }
+      assert.ok(resolved.timeoutMs === 30000, target.id);
+    }
   });
 
   it("rejects duplicate target IDs, repo-escaping paths, and non-HTTPS URLs", () => {
@@ -338,9 +371,26 @@ describe("catalog runner and status site integration", () => {
       });
 
       const builtFiles = await fs.readdir(outDir);
-      for (const required of ["index.html", "styles.css", "app.js", "status.json", "history.json", ".nojekyll"]) {
+      for (const required of [
+        "index.html",
+        "styles.css",
+        "app.js",
+        "filters.js",
+        "streaks.js",
+        "status.json",
+        "history.json",
+        "feed.xml",
+        ".nojekyll",
+      ]) {
         assert.ok(builtFiles.includes(required), required);
       }
+
+      const feedXml = await fs.readFile(path.join(outDir, "feed.xml"), "utf8");
+      assert.ok(feedXml.startsWith('<?xml version="1.0" encoding="utf-8"?>'));
+      assert.ok(feedXml.includes(`<updated>${aggregate.generatedAt}</updated>`));
+      // One snapshot has nothing to compare against, so the feed has no entries yet.
+      assert.equal(feedXml.includes("<entry>"), false);
+      assert.equal(feedXml.includes("ghs_SECRETTOKEN1234567890123456"), false);
       for (const asset of ["index.html", "styles.css", "app.js"]) {
         const stat = await fs.stat(path.join(outDir, asset));
         assert.ok(stat.size > 0, asset);
